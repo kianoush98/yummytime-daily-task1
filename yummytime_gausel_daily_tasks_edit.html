@@ -1,57 +1,416 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Yummy Time — Daily Tasks (Gausel)</title>
-  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    html, body, #root { height: 100%; margin: 0; }
-    body { background: #FDE047; } /* Tailwind yellow-300 */
-  </style>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="text/babel">
-    const DEFAULT_SECTIONS = [
-      { key: 'opening', label: 'Opening', tasks: ["Unlock & disarm alarm","Lights, signs, ventilation ON","Turn on grills, fryers, ovens","Prep sauces, toppings, salad bar","Check stock: bread, meat, cheese, drinks","Wipe counters & prep areas","Sweep/mop front if needed","Empty trash from yesterday","POS on & cash float counted","First quality check (taste/freshness)"]},
-      { key: 'midday', label: 'Midday', tasks: ["Greet every customer","Gloves changed regularly","Prep area tidy at all times","Restock sauces, napkins, cups, lids","Refill meat & toppings as needed","Wipe tables after each customer","Quick sweep in lull periods","Check delivery tablet every 5–10 min","Mark online orders ‘ready’ promptly"]},
-      { key: 'evening', label: 'Evening', tasks: ["Turn off & clean grills, fryers, ovens","Wipe counters, boards, utensils","Store ingredients in sealed containers","Sweep & mop floors thoroughly","Wipe tables, chairs, menu boards","Refill sauces/toppings for morning","Check fridge/freezer levels","Count cash & print end-of-day report","Lock fridges/freezers","Lights & signs OFF, set alarm, lock up"]}
-    ];
-    const toChecks = (sections) => { const obj = {}; sections.forEach(s => obj[s.key] = new Array(s.tasks.length).fill(false)); return obj; };
-    function SectionCard({ visible, label, tasks, checks, onToggle, onSetAll }) {
-      if (!visible) return null;
-      const done = (checks || []).filter(Boolean).length;
-      const total = (checks || []).length || 1;
-      const pct = Math.round((done / total) * 100);
-      return (<div className="rounded-2xl bg-white shadow p-4"><div className="flex items-center justify-between"><h2 className="text-lg font-extrabold">{label}</h2><div className="flex items-center gap-2"><button onClick={() => onSetAll(true)} className="text-xs rounded-lg px-2 py-1 bg-gray-100">All ✓</button><button onClick={() => onSetAll(false)} className="text-xs rounded-lg px-2 py-1 bg-gray-100">Clear</button><span className="text-xs font-bold bg-yellow-200 rounded-full px-2 py-0.5">{pct}%</span></div></div><ul className="mt-3 space-y-2">{tasks.map((t, i) => (<li key={i} className="flex items-start gap-3"><button onClick={() => onToggle(i)} className={"mt-0.5 h-5 w-5 flex items-center justify-center rounded border " + ((checks || [])[i] ? "bg-black text-yellow-300" : "bg-white")}>{(checks || [])[i] ? "✓" : ""}</button><span className={"text-sm " + (((checks || [])[i]) ? "line-through text-black/60" : "")}>{t}</span></li>))}</ul></div>);
+import React, { useMemo, useState } from "react";
+
+// Yummy Time Gausel — Daily Tasks (Norwegian) — Minimal UI
+// - Original clean layout (tabs + progress + review modal)
+// - NO edit mode
+// - Pure JS (no TS)
+
+const SECTIONS = [
+  {
+    key: "opening",
+    label: "Åpning",
+    tasks: [
+      "Lås opp og deaktiver alarmen. Slå på lys og skilt.",
+      "Slå på ventilasjon, griller, frityr og ovner.",
+      "Forbered sauser, salater og brød/pita.",
+      "Tørk av benker og arbeidsflater.",
+      "Fei/støvsug og vask gulv foran og bak.",
+      "Tøm søppel fra i går.",
+      "Start kasse/POS og sett på musikk.",
+      "Bak ferske brød og pita.",
+      "Vask toalettet.",
+      "Ta ut deig for neste dag.",
+    ],
+  },
+  {
+    key: "midday",
+    label: "Midt på dagen",
+    tasks: [
+      "Telefonansvar og kundeservice.",
+      "Vask hendene jevnlig.",
+      "Hold prep-området ryddig til enhver tid.",
+      "Fyll på sauser, servietter, kopper og lokk.",
+      "Fyll på kjøtt og toppings ved behov.",
+      "Tørk av bord etter hver kunde.",
+      "Rask feiing når det er stille perioder.",
+      "Fyll opp drikke/kjøler.",
+      "Marker nettbestillinger som «klar» med en gang.",
+      "Sjekk leveringstablet/nettordre hver 5.–10. min.",
+    ],
+  },
+  {
+    key: "evening",
+    label: "Stenging",
+    tasks: [
+      "Slå av og rengjør griller, frityr og ovner.",
+      "Tørk av benker, skjærebrett og redskaper.",
+      "Pakk ingredienser i tette beholdere og sett bort.",
+      "Fei og vask/mopp alle gulv grundig.",
+      "Tørk bord, stoler og meny-/tavler.",
+      "Fyll opp sauser og toppings for morgendagen.",
+      "Sjekk nivåer i kjøl/frys og rydd.",
+      "Tell opp kassen og skriv sluttrapport.",
+      "Lås kjøleskap og frysere.",
+      "Slå av lys og skilt, aktiver alarmen og lås døren.",
+    ],
+  },
+];
+
+export default function YummyTimeDailyApp() {
+  const [store, setStore] = useState("Yummy Time Gausel");
+  const [staff, setStaff] = useState("");
+  const [notes, setNotes] = useState("");
+  const [active, setActive] = useState("opening");
+  const [dateStr, setDateStr] = useState(() => {
+    const now = new Date();
+    const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 10);
+    return iso;
+  });
+
+  const [checks, setChecks] = useState(() => {
+    const initial = {};
+    SECTIONS.forEach((s) => (initial[s.key] = new Array(s.tasks.length).fill(false)));
+    return initial;
+  });
+
+  const totals = useMemo(() => {
+    let done = 0;
+    let total = 0;
+    const perSection = {};
+    SECTIONS.forEach((s) => {
+      const arr = checks[s.key] || [];
+      const d = arr.filter(Boolean).length;
+      const t = arr.length;
+      perSection[s.key] = { done: d, total: t };
+      done += d;
+      total += t;
+    });
+    return { done, total, perSection };
+  }, [checks]);
+
+  const overallPct = Math.round((totals.done / Math.max(1, totals.total)) * 100);
+
+  const toggle = (sectionKey, idx) => {
+    setChecks((prev) => {
+      const next = { ...prev };
+      const arr = [...(next[sectionKey] || [])];
+      arr[idx] = !arr[idx];
+      next[sectionKey] = arr;
+      return next;
+    });
+  };
+
+  const setAllInSection = (sectionKey, value) => {
+    setChecks((prev) => {
+      const next = { ...prev };
+      const length = (next[sectionKey] || []).length;
+      next[sectionKey] = new Array(length).fill(value);
+      return next;
+    });
+  };
+
+  const [showReview, setShowReview] = useState(false);
+
+  const buildPayload = () => {
+    return {
+      store,
+      date: dateStr,
+      completedBy: staff,
+      sections: SECTIONS.map((s) => ({
+        name: s.label,
+        tasks: s.tasks.map((t, i) => ({ task: t, done: (checks[s.key] || [])[i] || false })),
+      })),
+      notes,
+      overall: {
+        done: totals.done,
+        total: totals.total,
+        percent: overallPct,
+        perSection: totals.perSection,
+      },
+      submittedAt: new Date().toISOString(),
+    };
+  };
+
+  const downloadJSON = () => {
+    const payload = buildPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `yummytime-daily-${dateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const copySummary = async () => {
+    const payload = buildPayload();
+    const lines = [];
+    lines.push(`Butikk: ${payload.store}`);
+    lines.push(`Dato: ${payload.date}`);
+    lines.push(`Utført av: ${payload.completedBy || "(ikke satt)"}`);
+    lines.push(`Totalt: ${payload.overall.done}/${payload.overall.total} (${payload.overall.percent}%)`);
+    SECTIONS.forEach((s) => {
+      const sec = payload.sections.find((x) => x.name === s.label);
+      const d = payload.overall.perSection[s.key]?.done ?? 0;
+      const t = payload.overall.perSection[s.key]?.total ?? 0;
+      lines.push(`\n${s.label}: ${d}/${t}`);
+      if (sec) {
+        sec.tasks.forEach((task) => lines.push(`- [${task.done ? "x" : " "}] ${task.task}`));
+      }
+    });
+    if ((payload.notes || "").trim()) {
+      lines.push(`\nNotater: ${payload.notes.trim()}`);
     }
-    function EditSection({ visible, label, tasks, onAdd, onRemove, onChange }) {
-      if (!visible) return null;
-      return (<div className="rounded-2xl bg-white shadow p-4"><div className="flex items-center justify-between"><h2 className="text-lg font-extrabold">Edit — {label}</h2><button onClick={onAdd} className="text-xs rounded-lg px-2 py-1 bg-green-600 text-white">+ Add task</button></div><ul className="mt-3 space-y-2">{tasks.map((t, i) => (<li key={i} className="flex items-center gap-2"><input className="flex-1 rounded-lg border border-black/10 px-3 py-2" value={t} onChange={(e) => onChange(i, e.target.value)} /><button onClick={() => onRemove(i)} className="text-xs rounded-lg px-2 py-2 bg-red-600 text-white">Remove</button></li>))}</ul></div>);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      alert("Oppsummering kopiert til utklippstavle");
+    } catch (e) {
+      alert("Kunne ikke kopiere til utklippstavle");
     }
-    function App() {
-      const [store, setStore] = React.useState("Yummy Time Gausel");
-      const [staff, setStaff] = React.useState("");
-      const [notes, setNotes] = React.useState("");
-      const [active, setActive] = React.useState("opening");
-      const [editing, setEditing] = React.useState(false);
-      const [dateStr, setDateStr] = React.useState(() => new Date().toISOString().slice(0, 10));
-      const [sections, setSections] = React.useState(() => DEFAULT_SECTIONS);
-      const [checks, setChecks] = React.useState(() => toChecks(DEFAULT_SECTIONS));
-      const totals = React.useMemo(() => { let done = 0, total = 0; const perSection = {}; sections.forEach((s) => { const arr = checks[s.key] || []; const d = arr.filter(Boolean).length; const t = arr.length; perSection[s.key] = { done: d, total: t }; done += d; total += t; }); return { done, total, perSection }; }, [checks, sections]);
-      const overallPct = Math.round((totals.done / Math.max(1, totals.total)) * 100);
-      const toggle = (sectionKey, idx) => { setChecks(prev => { const next = { ...prev }; next[sectionKey][idx] = !next[sectionKey][idx]; return next; }); };
-      const setAllInSection = (sectionKey, value) => { setChecks(prev => { const next = { ...prev }; next[sectionKey] = new Array(prev[sectionKey].length).fill(value); return next; }); };
-      const updateTaskText = (sectionKey, idx, value) => { setSections(prev => prev.map(s => s.key === sectionKey ? { ...s, tasks: s.tasks.map((t,i) => i === idx ? value : t) } : s)); };
-      const addTask = (sectionKey) => { setSections(prev => prev.map(s => s.key === sectionKey ? { ...s, tasks: [...s.tasks, "New task"] } : s)); setChecks(prev => ({ ...prev, [sectionKey]: [...prev[sectionKey], false] })); };
-      const removeTask = (sectionKey, idx) => { setSections(prev => prev.map(s => { if (s.key !== sectionKey) return s; return { ...s, tasks: s.tasks.filter((_,i) => i !== idx) }; })); setChecks(prev => ({ ...prev, [sectionKey]: prev[sectionKey].filter((_,i) => i !== idx) })); };
-      return (<div className="min-h-screen w-full bg-yellow-300 text-black flex items-start justify-center py-6 px-4"><div className="w-full max-w-md"><div className="rounded-2xl bg-white/90 shadow p-4 mb-4"><div className="flex items-center justify-between gap-2"><h1 className="text-xl font-extrabold">Yummy Time — Daily Tasks</h1><div className="flex items-center gap-2"><span className="text-xs font-semibold bg-yellow-200 rounded-full px-2 py-1">{overallPct}%</span><button onClick={() => setEditing(v => !v)} className={(editing ? "bg-black text-yellow-300 " : "bg-white text-black ") + "text-xs rounded-xl px-3 py-2 shadow"}>{editing ? "Done" : "Edit tasks"}</button></div></div><div className="mt-3 grid grid-cols-2 gap-3"><div className="col-span-2"><label className="text-xs font-semibold">Store</label><input className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2" value={store} onChange={e => setStore(e.target.value)} /></div><div><label className="text-xs font-semibold">Date</label><input type="date" className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2" value={dateStr} onChange={e => setDateStr(e.target.value)} /></div><div><label className="text-xs font-semibold">Completed by</label><input className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2" value={staff} onChange={e => setStaff(e.target.value)} /></div></div></div><div className="grid grid-cols-3 gap-2 mb-3">{sections.map(s => { const sec = totals.perSection[s.key] || { done: 0, total: s.tasks.length }; const isActive = active === s.key; return (<button key={s.key} onClick={() => setActive(s.key)} className={(isActive ? "bg-black text-yellow-300 " : "bg-white text-black ") + "rounded-2xl px-3 py-2 shadow text-sm font-semibold"}><div className="flex items-center justify-between gap-2"><span>{s.label}</span><span className={(isActive ? "text-yellow-300" : "text-black/60") + " text-[10px] font-bold"}>{sec.done}/{sec.total}</span></div></button>); })}</div>{sections.map(s => !editing ? (<SectionCard key={s.key} visible={active === s.key} label={s.label} tasks={s.tasks} checks={checks[s.key]} onToggle={i => toggle(s.key, i)} onSetAll={val => setAllInSection(s.key, val)} />) : (<EditSection key={s.key} visible={active === s.key} label={s.label} tasks={s.tasks} onAdd={() => addTask(s.key)} onRemove={i => removeTask(s.key, i)} onChange={(i,val) => updateTaskText(s.key, i, val)} />))}<div className="rounded-2xl bg-white shadow p-4 mt-3"><label className="text-sm font-semibold">Notes / issues</label><textarea className="mt-2 w-full rounded-xl border border-black/10 px-3 py-2 min-h-[90px]" value={notes} onChange={e => setNotes(e.target.value)} /></div></div></div>);
-    }
-    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
-  </script>
-</body>
-</html>
+  };
+
+  const resetAll = () => {
+    setChecks(() => {
+      const initial = {};
+      SECTIONS.forEach((s) => (initial[s.key] = new Array(s.tasks.length).fill(false)));
+      return initial;
+    });
+    setNotes("");
+    setShowReview(false);
+  };
+
+  return (
+    <div className="min-h-screen w-full bg-yellow-300 text-black flex items-start justify-center py-6 px-4">
+      <div className="w-full max-w-md">
+        {/* Header */}
+        <div className="rounded-2xl bg-white/90 shadow p-4 mb-4">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-xl font-extrabold">Yummy Time — Daglige Oppgaver</h1>
+            <span className="text-xs font-semibold bg-yellow-200 rounded-full px-2 py-1">{overallPct}%</span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label className="text-xs font-semibold">Butikk</label>
+              <input
+                className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2 focus:outline-none"
+                value={store}
+                onChange={(e) => setStore(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold">Dato</label>
+              <input
+                type="date"
+                className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2"
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold">Utført av</label>
+              <input
+                placeholder="Navn på medarbeider"
+                className="mt-1 w-full rounded-xl border border-black/10 px-3 py-2"
+                value={staff}
+                onChange={(e) => setStaff(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          {SECTIONS.map((s) => {
+            const sec = totals.perSection[s.key];
+            const isActive = active === s.key;
+            return (
+              <button
+                key={s.key}
+                onClick={() => setActive(s.key)}
+                className={`rounded-2xl px-3 py-2 shadow text-sm font-semibold transition ${
+                  isActive ? "bg-black text-yellow-300" : "bg-white text-black"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span>{s.label}</span>
+                  <span className={`text-[10px] font-bold ${isActive ? "text-yellow-300" : "text-black/60"}`}>
+                    {sec?.done ?? 0}/{sec?.total ?? 0}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Section cards */}
+        {SECTIONS.map((s) => (
+          <SectionCard
+            key={s.key}
+            visible={active === s.key}
+            label={s.label}
+            tasks={s.tasks}
+            checks={checks[s.key]}
+            onToggle={(i) => toggle(s.key, i)}
+            onSetAll={(val) => setAllInSection(s.key, val)}
+          />
+        ))}
+
+        {/* Notes */}
+        <div className="rounded-2xl bg-white shadow p-4 mt-3">
+          <label className="text-sm font-semibold">Notater / avvik</label>
+          <textarea
+            className="mt-2 w-full rounded-xl border border-black/10 px-3 py-2 min-h-[90px]"
+            placeholder="Noe HQ bør vite i dag?"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </div>
+
+        {/* Actions */}
+        <div className="mt-4 flex gap-2">
+          <button
+            onClick={() => setShowReview(true)}
+            className="flex-1 rounded-2xl bg-black text-yellow-300 font-bold py-3 shadow active:scale-[0.99]"
+          >
+            Fullfør & Gjennomgå
+          </button>
+          <button
+            onClick={() => {
+              window.print();
+            }}
+            className="rounded-2xl bg-white text-black font-semibold px-4 py-3 shadow"
+          >
+            Skriv ut
+          </button>
+        </div>
+
+        {/* Review Modal */}
+        {showReview && (
+          <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-50">
+            <div className="w-full max-w-md rounded-2xl bg-white shadow-lg p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold">Oppsummering</h2>
+                <button
+                  className="text-sm px-2 py-1 rounded-lg bg-black text-yellow-300"
+                  onClick={() => setShowReview(false)}
+                >
+                  Lukk
+                </button>
+              </div>
+
+              <div className="mt-3 space-y-2 text-sm">
+                <p><strong>Butikk:</strong> {store}</p>
+                <p><strong>Dato:</strong> {dateStr}</p>
+                <p><strong>Utført av:</strong> {staff || "(ikke satt)"}</p>
+                <p><strong>Totalt:</strong> {totals.done}/{totals.total} ({overallPct}%)</p>
+              </div>
+
+              <div className="max-h-64 overflow-auto border border-black/10 rounded-xl mt-3 p-3 bg-gray-50">
+                {SECTIONS.map((s) => (
+                  <div key={s.key} className="mb-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold">{s.label}</h3>
+                      <span className="text-xs bg-yellow-200 rounded-full px-2 py-0.5">
+                        {totals.perSection[s.key]?.done}/{totals.perSection[s.key]?.total}
+                      </span>
+                    </div>
+                    <ul className="mt-2 space-y-1 text-sm">
+                      {s.tasks.map((t, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span
+                            className={`mt-0.5 inline-block h-4 w-4 rounded border ${
+                              (checks[s.key] || [])[i] ? "bg-black" : "bg-white"
+                            }`}
+                          ></span>
+                          <span className={(checks[s.key] || [])[i] ? "line-through" : ""}>{t}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                {notes.trim() && (
+                  <div className="mt-2">
+                    <h4 className="font-bold">Notater</h4>
+                    <p className="text-sm whitespace-pre-wrap">{notes}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button onClick={downloadJSON} className="rounded-2xl bg-black text-yellow-300 font-bold py-3">Last ned JSON</button>
+                <button onClick={copySummary} className="rounded-2xl bg-white text-black font-semibold py-3 border border-black/10">Kopier oppsummering</button>
+                <button
+                  onClick={() => {
+                    alert("Innlevering simulert. (Vi kan koble dette til Google Sheets/Skjema senere.)");
+                  }}
+                  className="col-span-2 rounded-2xl bg-green-600 text-white font-bold py-3"
+                >
+                  Bekreft & Send
+                </button>
+                <button onClick={resetAll} className="col-span-2 rounded-2xl bg-gray-200 text-black font-semibold py-3">Start ny dag</button>
+              </div>
+
+              <p className="text-[11px] text-black/60 mt-3">
+                Tips: Bruk «Last ned JSON» eller «Kopier oppsummering» for å sende til HQ nå.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <p className="text-center text-[11px] text-black/60 mt-4">v3 • Norsk • Yummy Time</p>
+      </div>
+    </div>
+  );
+}
+
+function SectionCard({ visible, label, tasks, checks, onToggle, onSetAll }) {
+  if (!visible) return null;
+  const done = (checks || []).filter(Boolean).length;
+  const total = (checks || []).length || 1;
+  const pct = Math.round((done / total) * 100);
+
+  return (
+    <div className="rounded-2xl bg-white shadow p-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-extrabold">{label}</h2>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => onSetAll(true)}
+            className="text-xs rounded-lg px-2 py-1 bg-gray-100"
+            title="Marker alle som gjort"
+          >
+            Alle ✓
+          </button>
+          <button
+            onClick={() => onSetAll(false)}
+            className="text-xs rounded-lg px-2 py-1 bg-gray-100"
+            title="Fjern alle hakemerker"
+          >
+            Nullstill
+          </button>
+          <span className="text-xs font-bold bg-yellow-200 rounded-full px-2 py-0.5">{pct}%</span>
+        </div>
+      </div>
+
+      <ul className="mt-3 space-y-2">
+        {tasks.map((t, i) => (
+          <li key={i} className="flex items-start gap-3">
+            <button
+              onClick={() => onToggle(i)}
+              className={`mt-0.5 h-5 w-5 flex items-center justify-center rounded border ${
+                (checks || [])[i] ? "bg-black text-yellow-300" : "bg-white"
+              }`}
+              aria-pressed={(checks || [])[i]}
+            >
+              {(checks || [])[i] ? "✓" : ""}
+            </button>
+            <span className={`text-sm ${(checks || [])[i] ? "line-through text-black/60" : ""}`}>{t}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
